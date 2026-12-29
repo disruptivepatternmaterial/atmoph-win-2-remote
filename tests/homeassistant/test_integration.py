@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.bluetooth import BluetoothChange
@@ -24,6 +26,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from custom_components.atmoph_window import coordinator as coordinator_module
 from custom_components.atmoph_window.button import BUTTONS
 from custom_components.atmoph_window.config_flow import AtmophWindowConfigFlow
 from custom_components.atmoph_window.const import (
@@ -381,17 +384,22 @@ async def test_the_current_address_beats_a_louder_one_the_window_has_left(
     assert fake_bluetooth.client.address == ROTATED_ADDRESS
 
 
-async def test_connection_retries_follow_the_window_to_a_new_address(
+async def test_a_stuck_connection_gives_way_to_the_windows_new_address(
     hass: HomeAssistant, fake_bluetooth: FakeBluetooth, loaded_entry: MockConfigEntry
 ) -> None:
-    """Retrying the first address for minutes cannot reach a rotated window."""
-    current = fake_bluetooth.connect_kwargs["ble_device_callback"]
+    """The connector keeps to one address, so only a new attempt can move on."""
+    coordinator = loaded_entry.runtime_data
+    await fake_bluetooth.client.disconnect()
 
-    fake_bluetooth.service_infos = [make_service_info(address=ROTATED_ADDRESS, time=60)]
-    assert current().address == ROTATED_ADDRESS
+    fake_bluetooth.connect_hangs = True
+    with patch.object(coordinator_module, "CONNECT_TIMEOUT", 0.01):
+        await asyncio.wait_for(coordinator.async_refresh(), 1)
+    assert "TimeoutError" in str(coordinator.last_exception)
 
-    fake_bluetooth.service_infos = []
-    assert current().address == WINDOW_ADDRESS
+    fake_bluetooth.connect_hangs = False
+    fake_bluetooth.service_infos = [make_service_info(address=ROTATED_ADDRESS)]
+    await coordinator.async_refresh()
+    assert fake_bluetooth.client.address == ROTATED_ADDRESS
 
 
 async def test_a_window_never_seen_at_any_address_defers_setup(

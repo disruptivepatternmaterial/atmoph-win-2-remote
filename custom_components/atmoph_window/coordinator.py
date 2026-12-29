@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator
@@ -31,6 +32,12 @@ from .identity import async_device_key
 from .protocol import SERVICE_UUID, AtmophState
 
 _LOGGER = logging.getLogger(__name__)
+
+# A window changes address every few tens of seconds, and the ones it has left
+# stay listed for minutes. The connector retries a single address for minutes
+# too, so an attempt is cut short and the next one looks the address up again.
+ADDRESS_STALE_AFTER = 15
+CONNECT_TIMEOUT = 45
 
 type AtmophConfigEntry = ConfigEntry[AtmophCoordinator]
 
@@ -77,7 +84,8 @@ class AtmophCoordinator(DataUpdateCoordinator[AtmophState]):
         except Exception as err:
             await self._async_disconnect()
             raise UpdateFailed(
-                f"Unable to update {self.advertised_name}: {err}"
+                f"Unable to update {self.advertised_name}: "
+                f"{str(err) or type(err).__name__}"
             ) from err
 
     @contextlib.asynccontextmanager
@@ -184,15 +192,14 @@ class AtmophCoordinator(DataUpdateCoordinator[AtmophState]):
         await self._async_disconnect()
 
         self._last_address = device.address
-        self._bleak = await establish_connection(
-            BleakClientWithServiceCache,
-            device,
-            self.advertised_name,
-            disconnected_callback=self._disconnected,
-            max_attempts=3,
-            # A window can change address while attempts are still running.
-            ble_device_callback=lambda: self._resolve_device() or device,
-        )
+        async with asyncio.timeout(CONNECT_TIMEOUT):
+            self._bleak = await establish_connection(
+                BleakClientWithServiceCache,
+                device,
+                self.advertised_name,
+                disconnected_callback=self._disconnected,
+                max_attempts=3,
+            )
         # State is not published until the window has proved it is the one this
         # entry was set up for, so a wrong window cannot write its view or its
         # power into this entry's entities on the way to being rejected.
@@ -221,8 +228,15 @@ class AtmophCoordinator(DataUpdateCoordinator[AtmophState]):
             and SERVICE_UUID in {uuid.lower() for uuid in info.service_uuids}
         ]
         if candidates:
-            # Newest first: addresses the window has left stay listed for minutes.
-            return max(candidates, key=lambda info: (info.time, info.rssi)).device
+            newest = max(info.time for info in candidates)
+            return max(
+                (
+                    info
+                    for info in candidates
+                    if newest - info.time < ADDRESS_STALE_AFTER
+                ),
+                key=lambda info: info.rssi,
+            ).device
         if self._last_address and (
             device := bluetooth.async_ble_device_from_address(
                 self.hass, self._last_address, connectable=True
