@@ -1,5 +1,8 @@
 {
   "entity": {
+    "binary_sensor": {
+      "in_sync": { "default": "mdi:sync" }
+    },
     "button": {
       "back": { "default": "mdi:arrow-left" },
       "down": { "default": "mdi:arrow-down" },
