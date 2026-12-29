@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Callable, Iterable
 from typing import Any
@@ -62,6 +63,7 @@ def make_service_info(
     address: str = WINDOW_ADDRESS,
     rssi: int = -60,
     service_uuids: list[str] | None = None,
+    time: float = 0,
 ) -> BluetoothServiceInfoBleak:
     """Build an advertisement in the shape Home Assistant reports it.
 
@@ -80,7 +82,7 @@ def make_service_info(
         device=BLEDevice(address, name or None, {}),
         advertisement=None,
         connectable=True,
-        time=0,
+        time=time,
         tx_power=-127,
     )
 
@@ -264,6 +266,7 @@ class FakeBluetooth:
         self.callbacks: list[tuple[Callable[..., None], BluetoothScanningMode]] = []
         self.unregister_calls = 0
         self.connect_failure: Exception | None = None
+        self.connect_hangs = False
         self.view_id_supported = True
         self.device_uuid_reported = True
         self.unreported_settings: frozenset[str] = frozenset()
@@ -343,6 +346,8 @@ class FakeBluetooth:
     ) -> FakeBleakClient:
         """Return a fresh fake peripheral for the requested device."""
         del client_class, name
+        if self.connect_hangs:
+            await asyncio.Event().wait()
         if self.connect_failure is not None:
             raise self.connect_failure
         client = FakeBleakClient(

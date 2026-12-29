@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
 from homeassistant.components.bluetooth import BluetoothChange
@@ -24,6 +26,7 @@ from pytest_homeassistant_custom_component.common import (
     async_fire_time_changed,
 )
 
+from custom_components.atmoph_window import coordinator as coordinator_module
 from custom_components.atmoph_window.button import BUTTONS
 from custom_components.atmoph_window.config_flow import AtmophWindowConfigFlow
 from custom_components.atmoph_window.const import (
@@ -363,6 +366,39 @@ async def test_the_loudest_of_several_advertisements_is_the_one_connected_to(
     await coordinator.async_refresh()
 
     assert coordinator.last_update_success
+    assert fake_bluetooth.client.address == ROTATED_ADDRESS
+
+
+async def test_the_current_address_beats_a_louder_one_the_window_has_left(
+    hass: HomeAssistant, fake_bluetooth: FakeBluetooth, loaded_entry: MockConfigEntry
+) -> None:
+    """An address the window rotated away from stays listed for minutes."""
+    await fake_bluetooth.client.disconnect()
+    fake_bluetooth.service_infos = [
+        make_service_info(address=WINDOW_ADDRESS, rssi=-40, time=100),
+        make_service_info(address=ROTATED_ADDRESS, rssi=-90, time=160),
+    ]
+
+    await loaded_entry.runtime_data.async_refresh()
+
+    assert fake_bluetooth.client.address == ROTATED_ADDRESS
+
+
+async def test_a_stuck_connection_gives_way_to_the_windows_new_address(
+    hass: HomeAssistant, fake_bluetooth: FakeBluetooth, loaded_entry: MockConfigEntry
+) -> None:
+    """The connector keeps to one address, so only a new attempt can move on."""
+    coordinator = loaded_entry.runtime_data
+    await fake_bluetooth.client.disconnect()
+
+    fake_bluetooth.connect_hangs = True
+    with patch.object(coordinator_module, "CONNECT_TIMEOUT", 0.01):
+        await asyncio.wait_for(coordinator.async_refresh(), 1)
+    assert "TimeoutError" in str(coordinator.last_exception)
+
+    fake_bluetooth.connect_hangs = False
+    fake_bluetooth.service_infos = [make_service_info(address=ROTATED_ADDRESS)]
+    await coordinator.async_refresh()
     assert fake_bluetooth.client.address == ROTATED_ADDRESS
 
 
