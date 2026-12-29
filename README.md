@@ -31,6 +31,7 @@ One device per window, with:
 | Number | Screen brightness, LED brightness, landscape volume, soundscape volume |
 | Button | Next and previous view, menu, quick menu, views, back, tap, and a four-way d-pad |
 | Sensor | Current view title, with location, thumbnail URL and panorama role as attributes, plus the view ID as a diagnostic |
+| Binary sensor | In sync: whether a panorama follower shows the same panorama as its leader. Followers can lag by about 30 s, so give an automation a `for:` of a few minutes. Unknown for the leader, for a window outside a panorama, and with more than one leader |
 
 The **media player** gets you the built-in Media Control card — artwork,
 title, transport, volume — and voice-assistant support, with no custom

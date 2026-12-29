@@ -12,6 +12,7 @@ from homeassistant.const import (
     STATE_OFF,
     STATE_ON,
     STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
     EntityCategory,
 )
 from homeassistant.core import HomeAssistant
@@ -870,6 +871,22 @@ async def test_a_view_id_that_stops_answering_does_not_fail_the_update(
     assert coordinator.last_update_success
     assert coordinator.data.view_title == "Kyoto"
     assert coordinator.data.view_id_supported is False
+
+
+async def test_a_view_id_read_is_tried_again_on_the_next_connection(
+    hass: HomeAssistant, fake_bluetooth: FakeBluetooth, loaded_entry: MockConfigEntry
+) -> None:
+    """One failed read must not freeze the sensor until the entry is reloaded."""
+    coordinator = loaded_entry.runtime_data
+    view_id = entity_id_for(hass, "sensor", "view_id")
+    fake_bluetooth.client.values.pop(VIEW_ID_UUID)
+
+    await coordinator.async_refresh()
+    assert hass.states.get(view_id).state == STATE_UNKNOWN
+
+    await fake_bluetooth.client.disconnect()
+    await coordinator.async_refresh()
+    assert hass.states.get(view_id).state == VIEW_ID
 
 
 def test_every_button_maps_to_a_command_the_protocol_knows() -> None:

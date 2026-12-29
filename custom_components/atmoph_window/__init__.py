@@ -13,6 +13,7 @@ from .protocol import SERVICE_UUID
 from .services import async_setup_services
 
 PLATFORMS = [
+    Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.MEDIA_PLAYER,
     Platform.NUMBER,
