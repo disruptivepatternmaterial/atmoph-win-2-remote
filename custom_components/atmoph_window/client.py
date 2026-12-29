@@ -114,6 +114,8 @@ class AtmophClient:
         # answers one characteristic oddly does not cost every entity its
         # value on the way back up.
         self.state = state if state is not None else AtmophState()
+        # Except this, or one failed read would outlive its connection.
+        self.state.view_id_supported = None
 
     @property
     def is_connected(self) -> bool:
@@ -286,6 +288,7 @@ class AtmophClient:
             payload = await self._read(VIEW_ID_UUID)
         except Exception:
             self.state.view_id_supported = False
+            self.state.apply_view_id(b"")
             return
         self.state.view_id_supported = True
         self.state.apply_view_id(payload)
