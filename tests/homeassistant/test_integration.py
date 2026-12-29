@@ -366,6 +366,34 @@ async def test_the_loudest_of_several_advertisements_is_the_one_connected_to(
     assert fake_bluetooth.client.address == ROTATED_ADDRESS
 
 
+async def test_the_current_address_beats_a_louder_one_the_window_has_left(
+    hass: HomeAssistant, fake_bluetooth: FakeBluetooth, loaded_entry: MockConfigEntry
+) -> None:
+    """An address the window rotated away from stays listed for minutes."""
+    await fake_bluetooth.client.disconnect()
+    fake_bluetooth.service_infos = [
+        make_service_info(address=WINDOW_ADDRESS, rssi=-40, time=100),
+        make_service_info(address=ROTATED_ADDRESS, rssi=-90, time=160),
+    ]
+
+    await loaded_entry.runtime_data.async_refresh()
+
+    assert fake_bluetooth.client.address == ROTATED_ADDRESS
+
+
+async def test_connection_retries_follow_the_window_to_a_new_address(
+    hass: HomeAssistant, fake_bluetooth: FakeBluetooth, loaded_entry: MockConfigEntry
+) -> None:
+    """Retrying the first address for minutes cannot reach a rotated window."""
+    current = fake_bluetooth.connect_kwargs["ble_device_callback"]
+
+    fake_bluetooth.service_infos = [make_service_info(address=ROTATED_ADDRESS, time=60)]
+    assert current().address == ROTATED_ADDRESS
+
+    fake_bluetooth.service_infos = []
+    assert current().address == WINDOW_ADDRESS
+
+
 async def test_a_window_never_seen_at_any_address_defers_setup(
     hass: HomeAssistant, fake_bluetooth: FakeBluetooth
 ) -> None:

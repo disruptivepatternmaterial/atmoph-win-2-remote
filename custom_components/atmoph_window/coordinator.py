@@ -190,6 +190,8 @@ class AtmophCoordinator(DataUpdateCoordinator[AtmophState]):
             self.advertised_name,
             disconnected_callback=self._disconnected,
             max_attempts=3,
+            # A window can change address while attempts are still running.
+            ble_device_callback=lambda: self._resolve_device() or device,
         )
         # State is not published until the window has proved it is the one this
         # entry was set up for, so a wrong window cannot write its view or its
@@ -219,7 +221,8 @@ class AtmophCoordinator(DataUpdateCoordinator[AtmophState]):
             and SERVICE_UUID in {uuid.lower() for uuid in info.service_uuids}
         ]
         if candidates:
-            return max(candidates, key=lambda info: info.rssi).device
+            # Newest first: addresses the window has left stay listed for minutes.
+            return max(candidates, key=lambda info: (info.time, info.rssi)).device
         if self._last_address and (
             device := bluetooth.async_ble_device_from_address(
                 self.hass, self._last_address, connectable=True
