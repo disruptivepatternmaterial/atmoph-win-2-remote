@@ -38,17 +38,19 @@ class AtmophInSyncSensor(AtmophEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         """Compare this window's view with the leader's."""
         state = self.coordinator.data
+        # Disconnected leaders count too: with two panoramas, the one still
+        # connected may not be this window's.
         leaders = [
-            entry.runtime_data.data
+            entry.runtime_data
             for entry in self.hass.config_entries.async_loaded_entries(DOMAIN)
-            if entry.runtime_data.last_update_success
-            and _has_role(entry.runtime_data.data, "L")
+            if _has_role(entry.runtime_data.data, "L")
         ]
         if not _has_role(state, "F") or len(leaders) != 1:
             return None
-        if not state.view_id or not leaders[0].view_id:
+        leader = leaders[0]
+        if not (leader.last_update_success and leader.data.view_id and state.view_id):
             return None
-        return _panorama_id(state.view_id) == _panorama_id(leaders[0].view_id)
+        return _panorama_id(state.view_id) == _panorama_id(leader.data.view_id)
 
 
 def _has_role(state: AtmophState, role: str) -> bool:

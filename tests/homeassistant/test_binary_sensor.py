@@ -8,10 +8,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.atmoph_window.const import CONF_ADVERTISED_NAME, DOMAIN
+from custom_components.atmoph_window.config_flow import AtmophWindowConfigFlow
+from custom_components.atmoph_window.const import (
+    CONF_ADVERTISED_NAME,
+    CONF_DEVICE_UUID,
+    DOMAIN,
+)
 from custom_components.atmoph_window.protocol import PANORAMA_ROLE_UUID, VIEW_ID_UUID
 
 from .fakes import (
+    ROTATED_ADDRESS,
     SECOND_WINDOW_ADDRESS,
     SECOND_WINDOW_NAME,
     WINDOW_ADDRESS,
@@ -22,6 +28,22 @@ from .fakes import (
 from .helpers import entity_id_for
 
 
+async def _add_window(hass: HomeAssistant, name: str, address: str) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=name,
+        unique_id=name,
+        version=AtmophWindowConfigFlow.VERSION,
+        data={
+            CONF_ADVERTISED_NAME: name,
+            "address": address,
+            CONF_DEVICE_UUID: None,
+        },
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+
+
 @pytest.fixture
 async def leader(
     hass: HomeAssistant, fake_bluetooth: FakeBluetooth, loaded_entry: MockConfigEntry
@@ -30,16 +52,7 @@ async def leader(
     fake_bluetooth.service_infos.append(
         make_service_info(name=SECOND_WINDOW_NAME, address=SECOND_WINDOW_ADDRESS)
     )
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title=SECOND_WINDOW_NAME,
-        unique_id=SECOND_WINDOW_NAME,
-        version=loaded_entry.version,
-        data={**loaded_entry.data, CONF_ADVERTISED_NAME: SECOND_WINDOW_NAME}
-        | {"address": SECOND_WINDOW_ADDRESS, "device_uuid": None},
-    )
-    entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry.entry_id)
+    await _add_window(hass, SECOND_WINDOW_NAME, SECOND_WINDOW_ADDRESS)
     client = fake_bluetooth.client_at(SECOND_WINDOW_ADDRESS)
     client.notify(PANORAMA_ROLE_UUID, b"L")
     client.notify(VIEW_ID_UUID, b"LAT1_AAAA/1")
@@ -72,6 +85,24 @@ async def test_sync_is_unknown_without_a_leader_to_compare_with(
 
     await leader.disconnect()
     follower.notify(VIEW_ID_UUID, b"LAT2_AAAA/2")
+    await hass.async_block_till_done()
+
+    in_sync = entity_id_for(hass, "binary_sensor", "in_sync")
+    assert hass.states.get(in_sync).state == STATE_UNKNOWN
+
+
+async def test_sync_is_unknown_with_two_leaders_even_if_one_is_disconnected(
+    hass: HomeAssistant, fake_bluetooth: FakeBluetooth, leader: FakeBleakClient
+) -> None:
+    """The leader still connected may belong to the other panorama."""
+    fake_bluetooth.service_infos.append(
+        make_service_info(name="Third Window", address=ROTATED_ADDRESS)
+    )
+    await _add_window(hass, "Third Window", ROTATED_ADDRESS)
+    fake_bluetooth.client_at(ROTATED_ADDRESS).notify(PANORAMA_ROLE_UUID, b"L")
+
+    await leader.disconnect()
+    fake_bluetooth.client_at(WINDOW_ADDRESS).notify(VIEW_ID_UUID, b"LAT2_BBBB/2")
     await hass.async_block_till_done()
 
     in_sync = entity_id_for(hass, "binary_sensor", "in_sync")
