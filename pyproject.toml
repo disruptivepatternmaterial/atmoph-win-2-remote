@@ -38,10 +38,13 @@ homeassistant = [
 # aiousbwatcher and serialx are requirements of the `usb` integration, which
 # `homeassistant.components.bluetooth` depends on. Home Assistant installs a
 # component's requirements when it sets the component up, so `pip install
-# homeassistant` alone leaves the import of `bluetooth` failing.
+# homeassistant` alone leaves the import of `bluetooth` failing. habluetooth is
+# pinned to the version that Home Assistant release ships with, because the
+# harness patches names a later one removed.
 homeassistant-test = [
   "pytest-homeassistant-custom-component==0.13.357",
   "bleak-retry-connector>=4.6.3",
+  "habluetooth==6.26.5",
   "aiousbwatcher==1.1.2",
   "serialx==1.8.2",
 ]
